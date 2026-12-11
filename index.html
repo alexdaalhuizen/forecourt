@@ -587,24 +587,27 @@ async function api(path, opts){
   return res;
 }
 
+// Calls a database function instead of hitting the items table directly.
+// The function checks the household code server-side, so the key alone
+// opens nothing.
+function rpc(name, args){
+  return api("rpc/" + name, { method: "POST", body: JSON.stringify(args || {}) });
+}
+
 async function push(){
   var ids = Object.keys(db.pending);
   if (!ids.length) return;
   var payload = ids.map(function(id){
     var it = db.items[id];
-    return { id:it.id, household:cfg.hh, kind:it.kind, doc:it.doc, deleted:it.deleted, updated_at:it.updated_at };
+    return { id:it.id, kind:it.kind, doc:it.doc, deleted:it.deleted };
   });
-  await api("items?on_conflict=id", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-    body: JSON.stringify(payload)
-  });
+  await rpc("items_push", { p_hh: cfg.hh, p_rows: payload });
   ids.forEach(function(id){ delete db.pending[id]; });
   saveDb();
 }
 
 async function pull(){
-  var res = await api("items?household=eq." + encodeURIComponent(cfg.hh) + "&select=id,kind,doc,deleted,updated_at");
+  var res = await rpc("items_pull", { p_hh: cfg.hh, p_since: null });
   var rows = await res.json();
   var changed = false, remoteCars = 0;
   rows.forEach(function(r){
